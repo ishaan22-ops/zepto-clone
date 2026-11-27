@@ -1,0 +1,189 @@
+services:
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:?Set RABBITMQ_USER in .env}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD in .env}
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    ports:
+      - "127.0.0.1:${RABBITMQ_UI_PORT:-15672}:15672"
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+
+  catalog:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: ["node", "services/catalog/index.mjs"]
+    environment:
+      PORT: "8101"
+      DB_PATH: /app/data/catalog.sqlite
+      AUTH_SECRET: ${AUTH_SECRET:?Set AUTH_SECRET in .env}
+    volumes:
+      - catalog-data:/app/data
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:8101/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 2s
+      retries: 12
+
+  cart:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: ["node", "services/cart/index.mjs"]
+    environment:
+      PORT: "8102"
+      DB_PATH: /app/data/cart.sqlite
+      AUTH_SECRET: ${AUTH_SECRET:?Set AUTH_SECRET in .env}
+    volumes:
+      - cart-data:/app/data
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:8102/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 2s
+      retries: 12
+
+  orders:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: ["node", "services/orders/index.mjs"]
+    environment:
+      PORT: "8103"
+      DB_PATH: /app/data/orders.sqlite
+      CART_URL: http://cart:8102
+      CATALOG_URL: http://catalog:8101
+      AMQP_URL: amqp://${RABBITMQ_USER:?Set RABBITMQ_USER in .env}:${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD in .env}@rabbitmq:5672
+      AUTH_SECRET: ${AUTH_SECRET:?Set AUTH_SECRET in .env}
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      cart:
+        condition: service_healthy
+      catalog:
+        condition: service_healthy
+    volumes:
+      - orders-data:/app/data
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:8103/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 2s
+      retries: 12
+
+  payments:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: ["node", "services/payments/index.mjs"]
+    environment:
+      PORT: "8104"
+      DB_PATH: /app/data/payments.sqlite
+      AMQP_URL: amqp://${RABBITMQ_USER:?Set RABBITMQ_USER in .env}:${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD in .env}@rabbitmq:5672
+      AUTH_SECRET: ${AUTH_SECRET:?Set AUTH_SECRET in .env}
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    volumes:
+      - payments-data:/app/data
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:8104/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 2s
+      retries: 12
+
+  notifications:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: ["node", "services/notifications/index.mjs"]
+    environment:
+      PORT: "8105"
+      DB_PATH: /app/data/notifications.sqlite
+      AMQP_URL: amqp://${RABBITMQ_USER:?Set RABBITMQ_USER in .env}:${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD in .env}@rabbitmq:5672
+      AUTH_SECRET: ${AUTH_SECRET:?Set AUTH_SECRET in .env}
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    volumes:
+      - notifications-data:/app/data
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:8105/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 2s
+      retries: 12
+
+  chatbot:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: ["node", "services/chatbot/index.mjs"]
+    environment:
+      PORT: "8106"
+      CATALOG_URL: http://catalog:8101
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash}
+      AUTH_SECRET: ${AUTH_SECRET:?Set AUTH_SECRET in .env}
+    depends_on:
+      catalog:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:8106/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 2s
+      retries: 12
+
+  gateway:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      PORT: "8080"
+      AUTH_SECRET: ${AUTH_SECRET:?Set AUTH_SECRET in .env}
+      ALLOW_DEMO_AUTH: "true"
+      CATALOG_URL: http://catalog:8101
+      CART_URL: http://cart:8102
+      ORDERS_URL: http://orders:8103
+      PAYMENTS_URL: http://payments:8104
+      NOTIFICATIONS_URL: http://notifications:8105
+      CHATBOT_URL: http://chatbot:8106
+    depends_on:
+      catalog:
+        condition: service_healthy
+      cart:
+        condition: service_healthy
+      orders:
+        condition: service_healthy
+      payments:
+        condition: service_healthy
+      notifications:
+        condition: service_healthy
+      chatbot:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:8080/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  web:
+    build:
+      context: .
+      dockerfile: web.Dockerfile
+    ports:
+      - "${WEB_PORT:-8080}:80"
+    depends_on:
+      gateway:
+        condition: service_healthy
+
+volumes:
+  rabbitmq-data:
+  catalog-data:
+  cart-data:
+  orders-data:
+  payments-data:
+  notifications-data:

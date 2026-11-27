@@ -1,0 +1,36 @@
+{
+  "name": "swiftcart-microservices-starter",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "dev": "vite --host 0.0.0.0",
+    "dev:services": "concurrently -k -n gateway,catalog,cart,orders,payments,notifications,chatbot \"npm:service:gateway\" \"npm:service:catalog\" \"npm:service:cart\" \"npm:service:orders\" \"npm:service:payments\" \"npm:service:notifications\" \"npm:service:chatbot\"",
+    "test": "node --test",
+    "service:gateway": "node services/gateway/index.mjs",
+    "service:catalog": "node services/catalog/index.mjs",
+    "service:cart": "node services/cart/index.mjs",
+    "service:orders": "node services/orders/index.mjs",
+    "service:payments": "node services/payments/index.mjs",
+    "service:notifications": "node services/notifications/index.mjs",
+    "service:chatbot": "node services/chatbot/index.mjs",
+    "build": "tsc -b && vite build",
+    "preview": "vite preview --host 0.0.0.0"
+  },
+  "dependencies": {
+    "amqplib": "^0.10.8",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "@vitejs/plugin-react": "^4.4.0",
+    "concurrently": "^9.2.0",
+    "typescript": "^5.8.3",
+    "vite": "^6.3.5"
+  }
+}
